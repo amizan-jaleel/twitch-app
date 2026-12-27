@@ -38,7 +38,7 @@ class TopGamesPoller(
       _ <- IO.println(s"TopGamesPoller: stored ${unique.size} top games")
     } yield ()
 
-  def start: IO[Nothing] =
+  def pollForever: IO[Nothing] =
     IO.println(
       s"TopGamesPoller: starting (polling every ${settings.topGamesPollInterval.toSeconds}s)",
     ) *>

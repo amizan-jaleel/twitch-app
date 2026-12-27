@@ -37,8 +37,8 @@ object TwitchServer extends IOApp.Simple {
               host = host"0.0.0.0"
               port = Port.fromInt(config.port).getOrElse(port"8080")
               _ <- (
-                app.poller.start.void,
-                app.topGamesPoller.start.void,
+                app.poller.pollForever,
+                app.topGamesPoller.pollForever,
                 IO.println(s"Server started at ${config.baseUrl}") *>
                   EmberServerBuilder
                     .default[IO]
