@@ -3,15 +3,40 @@ package com.twitch.frontend.components
 import calico.*
 import calico.html.io.{*, given}
 import cats.effect.*
+import cats.syntax.all.*
+import fs2.Stream
 import fs2.concurrent.*
 import fs2.dom.*
 
 import com.twitch.core.*
-import com.twitch.frontend.{ApiClient, IgnoredStreamerState, Model}
+import com.twitch.frontend.{ApiClient, Defaults, IgnoredStreamerState, Model, UserAction}
 
 object IgnoredStreamersSection:
 
+  // Follows the query in state rather than input events, so "Clear" also cancels a search.
+  private def searchChannelsOnQueryChange(state: SignallingRef[IO, Model]): IO[Unit] =
+    state
+      .map(_.ignoredStreamers.searchQuery.trim)
+      .changes
+      .discrete
+      .debounce(Defaults.SearchDebounce)
+      .switchMap { query =>
+        val search = if query.length >= 2 then ApiClient.searchChannels(query) else IO.pure(Nil)
+        Stream.exec(
+          search.flatMap(results =>
+            state.update(m =>
+              m.copy(ignoredStreamers = m.ignoredStreamers.copy(searchResults = results)),
+            ),
+          ),
+        )
+      }
+      .compile
+      .drain
+
   def ignoredStreamersPanel(state: SignallingRef[IO, Model]): Resource[IO, HtmlDivElement[IO]] =
+    searchChannelsOnQueryChange(state).background *> panelView(state)
+
+  private def panelView(state: SignallingRef[IO, Model]): Resource[IO, HtmlDivElement[IO]] =
     div(
       cls := "w-full mb-6",
       div(
@@ -44,27 +69,14 @@ object IgnoredStreamersSection:
                 value <-- state.map(_.ignoredStreamers.searchQuery),
                 onInput --> {
                   _.foreach(_ =>
-                    self.value.get.flatMap { v =>
-                      state.update(m =>
-                        m.copy(ignoredStreamers = m.ignoredStreamers.copy(searchQuery = v)),
-                      ) *>
-                        (if v.trim.length >= 2 then
-                           ApiClient
-                             .searchChannels(v.trim)
-                             .flatMap(results =>
-                               state.update(m =>
-                                 m.copy(ignoredStreamers =
-                                   m.ignoredStreamers.copy(searchResults = results),
-                                 ),
-                               ),
-                             )
-                             .start
-                             .void
-                         else
-                           state.update(m =>
-                             m.copy(ignoredStreamers = m.ignoredStreamers.copy(searchResults = Nil)),
-                           ))
-                    },
+                    self
+                      .value
+                      .get
+                      .flatMap(q =>
+                        state.update(m =>
+                          m.copy(ignoredStreamers = m.ignoredStreamers.copy(searchQuery = q)),
+                        ),
+                      ),
                   )
                 },
               )
@@ -142,15 +154,21 @@ object IgnoredStreamersSection:
           "Ignore",
           onClick --> {
             _.foreach(_ =>
-              (ApiClient
-                .addIgnoredStreamer(channel.id, channel.broadcaster_login, channel.display_name) *>
+              UserAction.runDetached(state)(
                 ApiClient
-                  .fetchIgnoredStreamers
-                  .flatMap(streamers =>
-                    state.update(m =>
-                      m.copy(ignoredStreamers = IgnoredStreamerState(streamers = streamers)),
+                  .addIgnoredStreamer(
+                    streamerId = channel.id,
+                    streamerLogin = channel.broadcaster_login,
+                    streamerName = channel.display_name,
+                  ) *>
+                  ApiClient
+                    .fetchIgnoredStreamers
+                    .flatMap(streamers =>
+                      state.update(m =>
+                        m.copy(ignoredStreamers = IgnoredStreamerState(streamers = streamers)),
+                      ),
                     ),
-                  )).start.void,
+              ),
             )
           },
         ),
@@ -168,14 +186,16 @@ object IgnoredStreamersSection:
         "✕",
         onClick --> {
           _.foreach(_ =>
-            (ApiClient.removeIgnoredStreamer(streamer.streamerId) *>
-              ApiClient
-                .fetchIgnoredStreamers
-                .flatMap(streamers =>
-                  state.update(m =>
-                    m.copy(ignoredStreamers = m.ignoredStreamers.copy(streamers = streamers)),
+            UserAction.runDetached(state)(
+              ApiClient.removeIgnoredStreamer(streamer.streamerId) *>
+                ApiClient
+                  .fetchIgnoredStreamers
+                  .flatMap(streamers =>
+                    state.update(m =>
+                      m.copy(ignoredStreamers = m.ignoredStreamers.copy(streamers = streamers)),
+                    ),
                   ),
-                )).start.void,
+            ),
           )
         },
       ),
@@ -191,18 +211,20 @@ object IgnoredStreamersSection:
       "🚫",
       onClick --> {
         _.foreach(_ =>
-          (ApiClient.addIgnoredStreamer(
-            notification.streamerId,
-            notification.streamerLogin,
-            notification.streamerName,
-          ) *>
-            ApiClient
-              .fetchIgnoredStreamers
-              .flatMap(streamers =>
-                state.update(m =>
-                  m.copy(ignoredStreamers = m.ignoredStreamers.copy(streamers = streamers)),
+          UserAction.runDetached(state)(
+            ApiClient.addIgnoredStreamer(
+              streamerId = notification.streamerId,
+              streamerLogin = notification.streamerLogin,
+              streamerName = notification.streamerName,
+            ) *>
+              ApiClient
+                .fetchIgnoredStreamers
+                .flatMap(streamers =>
+                  state.update(m =>
+                    m.copy(ignoredStreamers = m.ignoredStreamers.copy(streamers = streamers)),
+                  ),
                 ),
-              )).start.void,
+          ),
         )
       },
     )

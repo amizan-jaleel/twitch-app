@@ -7,7 +7,7 @@ import fs2.concurrent.*
 import fs2.dom.*
 
 import com.twitch.core.*
-import com.twitch.frontend.{ApiClient, Model}
+import com.twitch.frontend.{ApiClient, Model, UserAction}
 
 object FollowedSection:
 
@@ -44,15 +44,15 @@ object FollowedSection:
         "Unfollow",
         onClick --> {
           _.foreach(_ =>
-            (ApiClient
-              .postUnfollow(cat.id)
-              .flatMap(_ =>
-                ApiClient
-                  .fetchFollowed
-                  .flatMap(cats => state.update(_.copy(followedCategories = cats))),
-              ))
-              .start
-              .void,
+            UserAction.runDetached(state)(
+              ApiClient
+                .postUnfollow(cat.id)
+                .flatMap(_ =>
+                  ApiClient
+                    .fetchFollowed
+                    .flatMap(cats => state.update(_.copy(followedCategories = cats))),
+                ),
+            ),
           )
         },
       ),

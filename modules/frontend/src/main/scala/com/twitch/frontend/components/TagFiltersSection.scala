@@ -7,7 +7,7 @@ import fs2.concurrent.*
 import fs2.dom.*
 
 import com.twitch.core.*
-import com.twitch.frontend.{ApiClient, Model}
+import com.twitch.frontend.{ApiClient, Model, UserAction}
 
 object TagFiltersSection:
 
@@ -50,14 +50,16 @@ object TagFiltersSection:
         val tag = getInputValue(m).trim
         if tag.isEmpty || tag.length > 25 then IO.unit
         else
-          (ApiClient.addTagFilter(filterType, tag) *>
-            ApiClient
-              .fetchTagFilters
-              .flatMap(filters =>
-                state.update(s =>
-                  setInputValue(s.copy(tagFilters = s.tagFilters.copy(filters = filters)), ""),
+          UserAction.runDetached(state)(
+            ApiClient.addTagFilter(filterType = filterType, tag = tag) *>
+              ApiClient
+                .fetchTagFilters
+                .flatMap(filters =>
+                  state.update(s =>
+                    setInputValue(s.copy(tagFilters = s.tagFilters.copy(filters = filters)), ""),
+                  ),
                 ),
-              )).start.void
+          )
       }
 
     div(
@@ -108,12 +110,14 @@ object TagFiltersSection:
         "✕",
         onClick --> {
           _.foreach(_ =>
-            (ApiClient.removeTagFilter(filter.filterType, filter.tag) *>
-              ApiClient
-                .fetchTagFilters
-                .flatMap(filters =>
-                  state.update(m => m.copy(tagFilters = m.tagFilters.copy(filters = filters))),
-                )).start.void,
+            UserAction.runDetached(state)(
+              ApiClient.removeTagFilter(filterType = filter.filterType, tag = filter.tag) *>
+                ApiClient
+                  .fetchTagFilters
+                  .flatMap(filters =>
+                    state.update(m => m.copy(tagFilters = m.tagFilters.copy(filters = filters))),
+                  ),
+            ),
           )
         },
       ),

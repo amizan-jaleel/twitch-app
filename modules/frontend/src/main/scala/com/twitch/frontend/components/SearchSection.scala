@@ -7,7 +7,7 @@ import fs2.concurrent.*
 import fs2.dom.*
 
 import com.twitch.core.*
-import com.twitch.frontend.{ApiClient, Model}
+import com.twitch.frontend.{ApiClient, Model, UserAction}
 
 object SearchSection:
 
@@ -50,15 +50,15 @@ object SearchSection:
                   m.pendingPopularFollow match
                     case Some(cat) =>
                       state.update(_.copy(pendingPopularFollow = None)) *>
-                        (ApiClient
-                          .postFollow(cat)
-                          .flatMap(_ =>
-                            ApiClient
-                              .fetchFollowed
-                              .flatMap(cats => state.update(_.copy(followedCategories = cats))),
-                          ))
-                          .start
-                          .void
+                        UserAction.runDetached(state)(
+                          ApiClient
+                            .postFollow(cat)
+                            .flatMap(_ =>
+                              ApiClient
+                                .fetchFollowed
+                                .flatMap(cats => state.update(_.copy(followedCategories = cats))),
+                            ),
+                        )
                     case None => IO.unit
                 },
               )
@@ -301,15 +301,15 @@ object SearchSection:
           "Unfollow",
           onClick --> {
             _.foreach(_ =>
-              (ApiClient
-                .postUnfollow(cat.id)
-                .flatMap(_ =>
-                  ApiClient
-                    .fetchFollowed
-                    .flatMap(cats => state.update(_.copy(followedCategories = cats))),
-                ))
-                .start
-                .void,
+              UserAction.runDetached(state)(
+                ApiClient
+                  .postUnfollow(cat.id)
+                  .flatMap(_ =>
+                    ApiClient
+                      .fetchFollowed
+                      .flatMap(cats => state.update(_.copy(followedCategories = cats))),
+                  ),
+              ),
             )
           },
         ),
@@ -338,15 +338,15 @@ object SearchSection:
                 if m.topGameIds.contains(cat.id) then
                   state.update(_.copy(pendingPopularFollow = Some(cat)))
                 else
-                  (ApiClient
-                    .postFollow(cat)
-                    .flatMap(_ =>
-                      ApiClient
-                        .fetchFollowed
-                        .flatMap(cats => state.update(_.copy(followedCategories = cats))),
-                    ))
-                    .start
-                    .void
+                  UserAction.runDetached(state)(
+                    ApiClient
+                      .postFollow(cat)
+                      .flatMap(_ =>
+                        ApiClient
+                          .fetchFollowed
+                          .flatMap(cats => state.update(_.copy(followedCategories = cats))),
+                      ),
+                  )
               },
             )
           },
