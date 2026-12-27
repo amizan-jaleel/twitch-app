@@ -87,7 +87,8 @@ class StreamPoller(
           )
           filtered.traverse_(queue.offer)
       }
-      // Push delivery: database-driven, independent of SSE connections
+      // Push delivery: database-driven, independent of SSE connections. Runs on the poller's
+      // fiber so batches can't overlap and stopping the poller stops an in-flight send.
       _ <- pushService.fold(IO.unit) { ps =>
         (for {
           pushUserIds <- followRepo.getUsersFollowingCategories(byCategoryId.keySet)
@@ -95,8 +96,6 @@ class StreamPoller(
           _ <- sendPushNotifications(ps, notifications, pushCriteria)
         } yield ())
           .handleErrorWith(e => IO.println(s"Push notification error: ${e.getMessage}"))
-          .start
-          .void
       }
     } yield ()
   }
@@ -170,7 +169,7 @@ class StreamPoller(
       }
     } yield ()
 
-  def start: IO[Nothing] =
+  def pollForever: IO[Nothing] =
     IO.println(s"StreamPoller: starting (polling every ${settings.pollerInterval.toSeconds}s)") *>
       seedOnce.handleErrorWith(e => IO.println(s"StreamPoller seed error: $e")) *>
       (IO.sleep(settings.pollerInterval) *> pollOnce.handleErrorWith(e =>
